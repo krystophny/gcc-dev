@@ -1,0 +1,102 @@
+{
+  "artifacts": {
+    "bugzilla_comment": "submission/bugzilla-comment.txt",
+    "mailing_list_cover": "submission/mailing-list-cover.txt",
+    "maintainer_summary": "submission/maintainer-summary.md"
+  },
+  "backports": {
+    "gcc-13": {
+      "apply_mode": "unknown",
+      "backport_candidate": null,
+      "branch_commit": null,
+      "branch_patch": null,
+      "full_suite": "not-run",
+      "notes": "",
+      "reproduces": null,
+      "targeted_tests": "not-run"
+    },
+    "gcc-14": {
+      "apply_mode": "unknown",
+      "backport_candidate": null,
+      "branch_commit": null,
+      "branch_patch": null,
+      "full_suite": "not-run",
+      "notes": "",
+      "reproduces": null,
+      "targeted_tests": "not-run"
+    },
+    "gcc-15": {
+      "apply_mode": "unknown",
+      "backport_candidate": null,
+      "branch_commit": null,
+      "branch_patch": null,
+      "full_suite": "not-run",
+      "notes": "",
+      "reproduces": null,
+      "targeted_tests": "not-run"
+    }
+  },
+  "bugzilla": {
+    "id": 113797,
+    "keywords": [
+      "openmp"
+    ],
+    "last_change_time": "2026-12-14T08:09:29Z",
+    "last_synced_utc": "2026-12-14T08:10:05Z",
+    "refreshed_at": "2026-12-14T08:10:05Z",
+    "resolution": "",
+    "status": "NEW",
+    "summary": "Deferred length character concatenation in openmp region has wrong length",
+    "url": "https://gcc.gnu.org/bugzilla/show_bug.cgi?id=113797"
+  },
+  "classification": {
+    "regression": false,
+    "severity": "other",
+    "validity_class": "valid-code"
+  },
+  "fix_status": "patch-ready",
+  "github_issue": 53,
+  "notes": "",
+  "pr": 113797,
+  "submission_status": {
+    "on_bugzilla": true,
+    "on_mailing_list": false,
+    "sent": false
+  },
+  "title": "Length of a deferred-length character result is static",
+  "trunk": {
+    "branch": null,
+    "commit": null,
+    "patch": "0001-fortran-Keep-the-length-of-a-deferred-length-result-.patch"
+  },
+  "updated_at": "2026-12-14T08:10:15Z",
+  "validation": {
+    "baseline": {
+      "contains_any": [
+        "internal compiler error",
+        "ICE in"
+      ],
+      "exit": "nonzero",
+      "not_contains": []
+    },
+    "compile": [
+      "gcc-build/gcc/gfortran",
+      "-B",
+      "gcc-build/gcc",
+      "-c",
+      "pr/113797/reproducer.f90",
+      "-o",
+      "/dev/null"
+    ],
+    "env": {},
+    "fixed": {
+      "contains_any": [],
+      "exit": "zero",
+      "not_contains": [
+        "internal compiler error"
+      ]
+    },
+    "kind": "compile",
+    "run": []
+  }
+}

@@ -1,0 +1,97 @@
+From fc8a62d0e3f3953de67d3d900a3080de91023e5c Mon Sep 17 00:00:00 2001
+From: Christopher Albert <albert@tugraz.at>
+Date: Mon, 14 Dec 2026 09:08:35 +0100
+Subject: [PATCH] fortran: Keep the length of a deferred-length result
+ automatic [PR113797]
+
+The caller passes the length of a deferred-length character function
+result through a temporary.  gfc_conv_procedure_call made that temporary
+static, so all threads that execute the same call share it: under
+OpenMP one thread reads another thread's length, gets a wrong string
+length and can corrupt the heap.  Keep the temporary automatic.
+
+An automatic temporary must be set before the type of the result
+variable refers to it, or -Wuninitialized warns (comment 3 of the PR),
+so set it to zero where it is created.
+
+Assisted-by: Claude Opus 5.5 (Anthropic)
+
+	PR fortran/113797
+
+gcc/fortran/ChangeLog:
+
+	* trans-expr.cc (gfc_conv_procedure_call): Set the temporary for
+	the length of a deferred-length result to zero where it is
+	created, and do not make it static.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/pr113797.f90: New test.
+
+Signed-off-by: Christopher Albert <albert@tugraz.at>
+---
+ gcc/fortran/trans-expr.cc              |  8 ++++++--
+ gcc/testsuite/gfortran.dg/pr113797.f90 | 25 +++++++++++++++++++++++++
+ 2 files changed, 31 insertions(+), 2 deletions(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/pr113797.f90
+
+diff --git a/gcc/fortran/trans-expr.cc b/gcc/fortran/trans-expr.cc
+index 0e778edefec..9c6a2b6d308 100644
+--- a/gcc/fortran/trans-expr.cc
++++ b/gcc/fortran/trans-expr.cc
+@@ -9170,7 +9170,12 @@ gfc_conv_procedure_call (gfc_se * se, gfc_symbol * sym,
+ 	  if (expr->value.function.isym)
+ 	    ts.deferred = false;
+ 	  if (ts.deferred)
+-	    cl.backend_decl = gfc_create_var (gfc_charlen_type_node, "slen");
++	    {
++	      /* Set the length before the type of the result refers to it.  */
++	      cl.backend_decl = gfc_create_var (gfc_charlen_type_node, "slen");
++	      gfc_add_modify (&se->pre, cl.backend_decl,
++			      build_zero_cst (gfc_charlen_type_node));
++	    }
+ 	  else if (!sym->attr.dummy)
+ 	    cl.backend_decl = (*stringargs)[0];
+ 	  else
+@@ -9404,7 +9409,6 @@ gfc_conv_procedure_call (gfc_se * se, gfc_symbol * sym,
+ 	  tmp = len;
+ 	  if (!VAR_P (tmp))
+ 	    tmp = gfc_evaluate_now (len, &se->pre);
+-	  TREE_STATIC (tmp) = 1;
+ 	  gfc_add_modify (&se->pre, tmp,
+ 			  build_int_cst (TREE_TYPE (tmp), 0));
+ 	  tmp = gfc_build_addr_expr (NULL_TREE, tmp);
+diff --git a/gcc/testsuite/gfortran.dg/pr113797.f90 b/gcc/testsuite/gfortran.dg/pr113797.f90
+new file mode 100644
+index 00000000000..383cff0f9e3
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/pr113797.f90
+@@ -0,0 +1,25 @@
++! { dg-do compile }
++! { dg-options "-O2 -Wuninitialized -fdump-tree-original" }
++!
++! PR fortran/113797
++! The length of a deferred-length function result is returned through a
++! temporary of the caller.  It must be automatic, since a static one is
++! shared by the threads that run the call, and set before it is used.
++
++module m
++  implicit none
++contains
++  function word (k) result (s)
++    integer, intent(in) :: k
++    character(len=:), allocatable :: s
++    s = repeat ('x', k)
++  end function word
++
++  subroutine check (k, out)
++    integer, intent(in) :: k
++    character(len=8), intent(out) :: out
++    out = word (k) // 'y'
++  end subroutine check
++end module m
++
++! { dg-final { scan-tree-dump-not "static integer\\(kind=\[48\]\\) slen" "original" } }
+-- 
+2.56.1
+
