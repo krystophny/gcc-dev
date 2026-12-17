@@ -1,0 +1,67 @@
+Passing the constructor to a procedure (the open part from comment #11) is
+fixed on master for a constant type-spec length. Bisection names
+r17-2625-gf764d7111a29 (PR53296) as the fixing commit. The fix is not on
+releases/gcc-16 or gcc-15. There the temporary for the actual argument
+gets the length of the first element instead of the type-spec length, and
+copying the padded elements into it overflows it:
+
+program r
+    implicit none
+    character(:), allocatable :: s
+    s = "short"
+    call show([character(len=256) :: s])
+contains
+    subroutine show(lines)
+        character(len=*), intent(in) :: lines(:)
+        print '(a,i0,a,a,a)', "len=", len(lines), " [", trim(lines(1)), "]"
+    end subroutine show
+end program r
+
+Expected "len=256 [short]", as printed by master (r17-7545) and LLVM Flang
+23.1.7. gfortran 12.2.0 and 16.2.1 on x86_64-linux abort with
+"malloc(): corrupted top size". 16.2.0 on aarch64-darwin prints
+"len=5 [short]". On both targets -fsanitize=address reports a
+heap-buffer-overflow, WRITE of size 256, in the call on line 5. With
+character(5) :: s instead, 16.2.1 prints len=5 and reports a
+stack-buffer-overflow. 11.5.0 generates the same code, so this is not a
+regression, but valid code silently corrupts the heap or aborts.
+
+16.2.1 at -O0 -fdump-tree-original allocates the temporary for the actual
+argument with the length of s and passes that length:
+
+  D.4756 = (void * restrict) __builtin_malloc (MAX_EXPR <(unsigned long) SAVE_EXPR <(sizetype) NON_LVALUE_EXPR <.s>>, 1>);
+  show (&atmp.10, .s);
+
+(D.4756 becomes atmp.10.data.) Master has "show (&atmp.10, 256);".
+f764d7111a29, including its trans-expr.cc change for the duplicated
+function call, applies cleanly to releases/gcc-16 and gcc-15 (gcc-14
+conflicts in trans-expr.cc). Could it be backported to gcc-16 and gcc-15?
+I can bootstrap and regtest it on both branches.
+
+A non-constant type-spec length is still lost on master and on 16.2.1, with
+show as above:
+
+  integer :: k = 6
+  call show ([character(len=k) :: "xyz", "q"])       ! len=3, expected 6
+  print *, [character(len=k) :: "xyz", "abc"] // "]"
+  ! prints "xyz]abc]", expected "xyz   ]abc   ]"
+
+Under -fsanitize=address the call reads past "q" (global-buffer-overflow).
+f764d7111a29 does not help here because gfc_conv_expr_descriptor calls
+get_array_charlen, which replaces the constructor's charlen by a new one
+holding the length of the first element. The type-spec is then gone when
+gfc_conv_array_parameter checks length_from_typespec.
+
+In a separate program,
+
+  print *, [character(len=k) :: "xyz", "q"] // "]"
+
+is rejected at compile time by master and 16.2.1 with "Different CHARACTER
+lengths (4/2) in array constructor". With len=6 instead of len=k, all of
+these are correct. PR107721 fixed the concatenation for constant lengths.
+
+I have a run test that checks constant, non-constant, zero and negative
+type-spec lengths in calls, assignment, concatenation, LEN, RESHAPE and
+ASSOCIATE, and can attach it.
+
+The reduction and analysis were done with AI assistance (Claude).
