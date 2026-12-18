@@ -1,0 +1,17 @@
+Proposed patch attached: create_fn_spec no longer gives 'r' to any CLASS
+dummy, because a CLASS declared type can always be extended by a type
+with pointer components. The new test gfortran.dg/pr129647.f90 has a
+scan-tree-dump-not for the ". r " fnspec in the original dump and an
+execution test. Both fail without the patch and pass with it.
+
+Tested on x86_64-pc-linux-gnu, non-bootstrap build, with check-fortran
+and the libgomp Fortran tests on master 1f7dc35375f, with and without
+the patch. These two results are the only difference. The execution
+failures of gfortran.dg/pr49213.f90 at -O2, -O3 and -Os are
+pre-existing and occur in both runs.
+
+The type(w), intent(in) dummy with a class(base), allocatable component
+mentioned in the report keeps 'r'. I could not make it miscompile, so
+the patch does not change it.
+
+The patch was written with AI assistance (Claude Opus 5.5, Anthropic).

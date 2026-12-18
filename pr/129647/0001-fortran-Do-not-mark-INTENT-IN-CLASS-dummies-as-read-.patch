@@ -1,0 +1,116 @@
+From 19b6a1e5099137fa0fbfd8add9f45f1a47b025fe Mon Sep 17 00:00:00 2001
+From: Christopher Albert <albert@tugraz.at>
+Date: Fri, 18 Dec 2026 05:26:31 +0100
+Subject: [PATCH] fortran: Do not mark INTENT(IN) CLASS dummies as read-only
+ [PR129647]
+
+create_fn_spec gave an INTENT(IN) CLASS dummy the fnspec 'r' unless its
+declared type had pointer components.  The dynamic type can be an
+extension with pointer components, and INTENT(IN) does not forbid
+defining their targets.  As 'r' applies transitively to pointers read
+from the argument, the caller dropped such a write.  Any CLASS declared
+type can be extended, so CLASS dummies now never get 'r'.
+
+Assisted-by: Claude Opus 5.5 (Anthropic)
+
+	PR fortran/129647
+
+gcc/fortran/ChangeLog:
+
+	* trans-types.cc (create_fn_spec): Do not use 'r' for CLASS
+	dummy arguments.
+
+gcc/testsuite/ChangeLog:
+
+	* gfortran.dg/pr129647.f90: New test.
+
+Signed-off-by: Christopher Albert <albert@tugraz.at>
+---
+ gcc/fortran/trans-types.cc             |  4 +-
+ gcc/testsuite/gfortran.dg/pr129647.f90 | 59 ++++++++++++++++++++++++++
+ 2 files changed, 60 insertions(+), 3 deletions(-)
+ create mode 100644 gcc/testsuite/gfortran.dg/pr129647.f90
+
+diff --git a/gcc/fortran/trans-types.cc b/gcc/fortran/trans-types.cc
+index 46cc3e99770..ab2d9bfa8d5 100644
+--- a/gcc/fortran/trans-types.cc
++++ b/gcc/fortran/trans-types.cc
+@@ -3448,9 +3448,7 @@ create_fn_spec (gfc_symbol *sym, tree fntype)
+ 	    || (f->sym->ts.type == BT_DERIVED
+ 		&& (f->sym->ts.u.derived->attr.proc_pointer_comp
+ 		    || f->sym->ts.u.derived->attr.pointer_comp))
+-	    || (is_class
+-		&& (CLASS_DATA (f->sym)->ts.u.derived->attr.proc_pointer_comp
+-		    || CLASS_DATA (f->sym)->ts.u.derived->attr.pointer_comp))
++	    || is_class
+ 	    || (f->sym->ts.type == BT_INTEGER && f->sym->ts.is_c_interop))
+ 	  {
+ 	    spec[spec_len++] = '.';
+diff --git a/gcc/testsuite/gfortran.dg/pr129647.f90 b/gcc/testsuite/gfortran.dg/pr129647.f90
+new file mode 100644
+index 00000000000..b4de5ecfcfc
+--- /dev/null
++++ b/gcc/testsuite/gfortran.dg/pr129647.f90
+@@ -0,0 +1,59 @@
++! { dg-do run }
++! { dg-options "-O2 -fdump-tree-original" }
++!
++! PR fortran/129647
++! A write through a pointer component of the dynamic type of an
++! INTENT(IN) CLASS dummy was lost in the caller, because the dummy got
++! the fnspec 'r' when its declared type had no pointer components.
++
++module m
++  implicit none
++  type :: base
++  end type
++  type, extends(base) :: t
++    integer, pointer :: p => null()
++  end type
++contains
++  subroutine set_star (x)
++    class(*), intent(in) :: x
++    select type (x)
++    type is (t)
++      x%p = 1
++    end select
++  end subroutine
++
++  subroutine set_base (x)
++    class(base), intent(in) :: x
++    select type (x)
++    type is (t)
++      x%p = 2
++    end select
++  end subroutine
++end module
++
++program main
++  use m
++  implicit none
++  if (via_star () /= 1) stop 1
++  if (via_base () /= 2) stop 2
++contains
++  integer function via_star ()
++    integer, target :: i
++    type(t) :: c
++    i = 0
++    c%p => i
++    call set_star (c)
++    via_star = i
++  end function
++
++  integer function via_base ()
++    integer, target :: i
++    type(t) :: c
++    i = 0
++    c%p => i
++    call set_base (c)
++    via_base = i
++  end function
++end program
++
++! { dg-final { scan-tree-dump-not {fn spec \(". r "\)} "original" } }
+-- 
+2.50.1 (Apple Git-155)
+
